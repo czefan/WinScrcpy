@@ -12,6 +12,56 @@ namespace WinScrcpy.Tests;
 public sealed class CoreLogicTests
 {
     [Fact]
+    public void Clipboard_PreservesTextAndRejectsOversizeInput()
+    {
+        string sample = "  中文🌞\r\n\n\u001a&$'  ";
+        byte[] bytes = ClipboardService.Encode(sample);
+        Assert.Equal(sample, ClipboardService.Decode($"{bytes.Length}:{Convert.ToBase64String(bytes)}", false));
+        Assert.Equal(480 * 1024, ClipboardService.Encode(new string('a', 480 * 1024)).Length);
+        Assert.Equal(512 * 1024, ClipboardService.Encode(new string('é', 256 * 1024)).Length);
+        Assert.Throws<InvalidDataException>(() => ClipboardService.Encode(""));
+        Assert.Throws<InvalidDataException>(() => ClipboardService.Encode(new string('a', 480 * 1024 + 1)));
+        Assert.Throws<InvalidDataException>(() => ClipboardService.Encode(new string('é', 256 * 1024 + 1)));
+        Assert.NotNull(typeof(ClipboardService).Assembly.GetManifestResourceInfo("ClipboardHelper.jar"));
+    }
+
+    [Fact]
+    public async Task Clipboard_UsesSelectedSerialAndKeepsTextOutOfArgumentsAndErrors()
+    {
+        var adb = new AdbClient(AppConfig.CreateDefault());
+        byte[] payload = ClipboardService.Encode("private-text & $() 中文");
+        adb.RunAdbOverrideForTest = (args, timeout, ct) =>
+        {
+            Assert.Equal("-s", args[0]);
+            Assert.Equal("USB_TEST", args[1]);
+            Assert.Equal("shell", args[2]);
+            Assert.Equal("-T", args[3]);
+            string command = string.Join(" ", args);
+            Assert.DoesNotContain("private-text", command);
+            Assert.DoesNotContain(Convert.ToBase64String(payload), command);
+            return Task.FromResult(new CommandOutput { ExitCode = 1, StdOut = "private-text", StdErr = "private-text" });
+        };
+        var error = await Assert.ThrowsAsync<InvalidDataException>(() =>
+            ClipboardService.TransferAsync(adb, "USB_TEST", payload, default));
+        Assert.DoesNotContain("private-text", error.Message);
+    }
+
+    [Theory]
+    [InlineData("EMPTY")]
+    [InlineData("LIMIT")]
+    [InlineData("0:")]
+    [InlineData("4:YWJj")]
+    [InlineData("1:AA==")]
+    [InlineData("1:xxx")]
+    [InlineData("private-text")]
+    public void Clipboard_RejectsInvalidReplyWithoutEchoingIt(string response)
+    {
+        var error = Assert.Throws<InvalidDataException>(() => ClipboardService.Decode(response, false));
+        Assert.DoesNotContain(response, error.Message);
+        Assert.Throws<InvalidDataException>(() => ClipboardService.Decode(response, true));
+    }
+
+    [Fact]
     public void MdnsDedupeAndOrder_MergesSuffixedEntriesInDescendingOrder()
     {
         string mdns = string.Join("\n", new string[]

@@ -16,6 +16,18 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Verify embedded clipboard helper
+        shell: pwsh
+        run: |
+          & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "platforms;android-37.0" "build-tools;36.0.0"
+          if ($LASTEXITCODE) { throw "Android SDK setup failed" }
+          ./scripts/build-clipboard-helper.ps1 -Check
+
       - name: Build and run tests
         shell: powershell
         run: .\build.ps1 -Test

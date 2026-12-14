@@ -44,7 +44,8 @@ internal sealed class AdbClient : IAdbClient
         }
     }
 
-    public Task<CommandOutput> RunAdbAsync(IList<string> args, int timeoutMs, CancellationToken cancellationToken = default)
+    public Task<CommandOutput> RunAdbAsync(IList<string> args, int timeoutMs, CancellationToken cancellationToken = default,
+        string standardInput = null)
     {
         if (RunAdbOverrideForTest != null)
         {
@@ -64,7 +65,8 @@ internal sealed class AdbClient : IAdbClient
         Dictionary<string, string> env = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         // 禁止 adb 后台服务按 mDNS 广播自动连接无线设备，将「扫描」与「手动连接」彻底分离。
         env["ADB_MDNS_AUTO_CONNECT"] = "0";
-        return ProcessRunner.RunTextAsync(adbRes.ResolvedPath, args, timeoutMs, env, AppContext.BaseDirectory, cancellationToken);
+        return ProcessRunner.RunTextAsync(adbRes.ResolvedPath, args, timeoutMs, env, AppContext.BaseDirectory,
+            cancellationToken, standardInput: standardInput);
     }
 
     public CommandOutput RunAdb(IList<string> args, int timeoutMs, CancellationToken cancellationToken = default)

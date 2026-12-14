@@ -21,6 +21,8 @@ internal sealed class DeviceListView : BufferedPanel
     bool inRelayout;
     int lastLayoutWidth = -1;
 
+    readonly ToolTip clipboardTips = new ToolTip();
+    public Action<DeviceItem, string, bool> TransferClipboard;
     public Action RequestScan;
     public Action<DeviceItem> ConnectSingle;
     public Action<DeviceItem, string> CaptureScreenshot;
@@ -35,6 +37,7 @@ internal sealed class DeviceListView : BufferedPanel
         AutoScroll = true;
         Padding = new Padding(18, 16, 18, 16);
         BackColor = UiTheme.PageBg;
+        Disposed += delegate { clipboardTips.Dispose(); };
         Resize += delegate { RelayoutCards(); };
     }
 
@@ -588,7 +591,7 @@ internal sealed class DeviceListView : BufferedPanel
         row.BackColor = UiTheme.SurfaceBg;
         row.ColumnCount = 3;
         row.RowCount = 1;
-        row.Padding = UiTheme.Pad(this, 16, 13, 16, 13);
+        row.Padding = UiTheme.Pad(this, 16, 14, 16, 14);
         row.Margin = new Padding(0);
         row.Tag = item;
         row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -669,6 +672,33 @@ internal sealed class DeviceListView : BufferedPanel
         actionFlow.Controls.Add(shotBtn);
         actionFlow.Controls.Add(mirrorBtn);
 
+        Button ClipboardButton(string label, string tip, bool send)
+        {
+            Button button = UiTheme.MakeToolButton(label);
+            button.Margin = UiTheme.Pad(this, 0, 0, send ? 8 : 0, 0);
+            button.AccessibleName = tip;
+            clipboardTips.SetToolTip(button, tip);
+            button.Disposed += delegate { clipboardTips.SetToolTip(button, null); };
+            button.Click += delegate { TransferClipboard?.Invoke(entry.Item, entry.DisplayTitle, send); };
+            return button;
+        }
+
+        var clipboardFlow = new FlowLayoutPanel
+        {
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false,
+            Anchor = AnchorStyles.Right, Margin = UiTheme.Pad(this, 0, 5, 0, 0), Enabled = item.CanConnect
+        };
+        clipboardFlow.Controls.Add(ClipboardButton("发送", "发送电脑剪贴板到手机", true));
+        clipboardFlow.Controls.Add(ClipboardButton("获取", "获取手机剪贴板到电脑", false));
+        entry.ClipboardFlow = clipboardFlow;
+        var actions = new TableLayoutPanel
+        {
+            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, RowCount = 2,
+            Anchor = AnchorStyles.Right, Margin = Padding.Empty
+        };
+        actions.Controls.Add(actionFlow, 0, 0);
+        actions.Controls.Add(clipboardFlow, 0, 1);
+
         ContextMenuStrip termMenu = new ContextMenuStrip();
         termMenu.ShowImageMargin = false;
         termMenu.Font = UiTheme.BodyFont;
@@ -705,7 +735,7 @@ internal sealed class DeviceListView : BufferedPanel
 
         row.Controls.Add(cb, 0, 0);
         row.Controls.Add(infoTable, 1, 0);
-        row.Controls.Add(actionFlow, 2, 0);
+        row.Controls.Add(actions, 2, 0);
         row.ResumeLayout(false);
         return entry;
     }
@@ -741,6 +771,7 @@ internal sealed class DeviceListView : BufferedPanel
 
         if (canConnectChanged)
         {
+            entry.ClipboardFlow.Enabled = item.CanConnect;
             entry.ScreenshotBtn.Enabled = item.CanConnect;
             entry.MirrorBtn.Enabled = item.CanConnect;
             ApplyRowContextMenu(entry, item.CanConnect);
@@ -1139,6 +1170,7 @@ internal sealed class DeviceListView : BufferedPanel
         public PillBadge BadgeLabel;
         public SelectableTextLabel SubLabel;
         public FlowLayoutPanel ActionFlow;
+        public FlowLayoutPanel ClipboardFlow;
         public Button WirelessBtn1;
         public Button WirelessBtn2;
         public Button ScreenshotBtn;

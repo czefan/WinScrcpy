@@ -210,9 +210,10 @@ internal static class ProcessRunner
         IDictionary<string, string> environment = null,
         string workingDirectory = null,
         CancellationToken cancellationToken = default,
-        int drainTimeoutMs = -1)
+        int drainTimeoutMs = -1,
+        string standardInput = null)
     {
-        return RunCoreAsync(fileName, args, false, timeoutMs, environment, workingDirectory, cancellationToken, drainTimeoutMs);
+        return RunCoreAsync(fileName, args, false, timeoutMs, environment, workingDirectory, cancellationToken, drainTimeoutMs, standardInput);
     }
 
     public static Task<CommandOutput> RunBinaryAsync(
@@ -235,7 +236,8 @@ internal static class ProcessRunner
         IDictionary<string, string> environment,
         string workingDirectory,
         CancellationToken cancellationToken,
-        int drainTimeoutMs)
+        int drainTimeoutMs,
+        string standardInput = null)
     {
         CommandOutput result = new CommandOutput();
         if (string.IsNullOrWhiteSpace(fileName))
@@ -254,6 +256,9 @@ internal static class ProcessRunner
         }
 
         ProcessStartInfo psi = BuildStartInfo(fileName, args, environment, workingDirectory, true, binaryStdout);
+
+        psi.RedirectStandardInput = standardInput != null;
+        if (standardInput != null) psi.StandardInputEncoding = new UTF8Encoding(false);
 
         using (Process proc = new Process())
         {
@@ -291,6 +296,12 @@ internal static class ProcessRunner
                 ? DrainBinaryStreamAsync(proc.StandardOutput.BaseStream, stdoutBinaryStream, outSync, delegate(Exception ex) { outReadError = ex; })
                 : DrainTextStreamAsync(proc.StandardOutput, stdoutBuilder, outSync, delegate(Exception ex) { outReadError = ex; });
 
+            // Write concurrently so an adb process that stops reading cannot block the UI or timeout.
+            Task inputTask = standardInput == null ? Task.CompletedTask : Task.Run(async () =>
+            {
+                using StreamWriter writer = proc.StandardInput;
+                await writer.WriteAsync(standardInput).ConfigureAwait(false);
+            });
             bool exitedNormally = await WaitForExitWithTimeoutAndCancelAsync(proc, timeoutMs, cancellationToken, result).ConfigureAwait(false);
             if (!exitedNormally)
             {
@@ -311,6 +322,12 @@ internal static class ProcessRunner
                 {
                     effectiveDrainMs = 300;
                 }
+            }
+
+            if (!inputTask.IsCompletedSuccessfully)
+            {
+                try { await inputTask.WaitAsync(TimeSpan.FromMilliseconds(effectiveDrainMs)).ConfigureAwait(false); }
+                catch (Exception) { result.LaunchError = "标准输入传输失败。"; }
             }
 
             // adb start-server 等命令拉起后台守护进程时可能短暂继承管道，限定排空等待并在未读完整时标记状态。

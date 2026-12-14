@@ -163,6 +163,7 @@ internal sealed class MainForm : Form
         deviceList.RequestScan = delegate { StartScan(); };
         deviceList.ConnectSingle = ExecuteConnectSingle;
         deviceList.CaptureScreenshot = ExecuteScreenshot;
+        deviceList.TransferClipboard = ExecuteClipboard;
         deviceList.OpenTerminal = ExecuteOpenTerminal;
         deviceList.WirelessAction = ExecuteWirelessAction;
         deviceList.CanExecuteActions = delegate { return !isActionBusy; };
@@ -516,7 +517,7 @@ internal sealed class MainForm : Form
 
     internal async Task ExecuteScanCoreAsync(
         Func<Action<ScanResult>, CancellationToken, Task<ScanResult>> scanFunc,
-        string customBusyText = null)
+        string customBusyText = null, bool preserveStatus = false)
     {
         if (isActionBusy || IsDisposed || Disposing) return;
         CancelActiveScan();
@@ -526,18 +527,21 @@ internal sealed class MainForm : Form
         CancellationToken ct = scanCts.Token;
         bool scanFinished = false;
 
-        ReloadConfig();
-        string busyText = string.IsNullOrEmpty(customBusyText)
-            ? "正在扫描已连接设备与 mDNS 无线调试服务…"
-            : customBusyText;
-        SetUiBusy(false, true, busyText, UiTheme.AccentBlue);
+        if (!preserveStatus)
+        {
+            ReloadConfig();
+            string busyText = string.IsNullOrEmpty(customBusyText)
+                ? "正在扫描已连接设备与 mDNS 无线调试服务…"
+                : customBusyText;
+            SetUiBusy(false, true, busyText, UiTheme.AccentBlue);
+        }
 
         ScanResult result = null;
         bool canceled = false;
         Exception scanError = null;
         try
         {
-            result = await scanFunc(stage1 =>
+            result = await scanFunc(preserveStatus ? null : stage1 =>
             {
                 if (Volatile.Read(ref scanFinished) || IsDisposed || Disposing || !IsHandleCreated) return;
                 Action applyStage1 = delegate
@@ -606,6 +610,7 @@ internal sealed class MainForm : Form
                 else if (!IsDisposed && !Disposing && myScanId == activeScanId && !ct.IsCancellationRequested)
                 {
                     ApplyScanResult(result);
+                    if (preserveStatus) return;
                     UpdateStatusTone(result);
                     SetUiBusy(false, false, BuildScanSummary(result), null);
                 }
@@ -914,6 +919,57 @@ internal sealed class MainForm : Form
                 SetUiBusy(false, false, null, null);
             }
         }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern uint GetClipboardSequenceNumber();
+
+    async void ExecuteClipboard(DeviceItem item, string displayTitle, bool send)
+    {
+        if (isActionBusy || !item.CanConnect) return;
+        InvalidateActiveScan();
+        string action = send ? "发送" : "获取";
+        SetUiBusy(true, false, $"正在{action} [{displayTitle}] 剪贴板…", UiTheme.AccentBlue);
+        CancellationToken ct = formCts.Token;
+        bool refresh = false;
+        string message = $"已{action} [{displayTitle}] 剪贴板";
+        Color tone = UiTheme.StatusGreen;
+        try
+        {
+            uint sequence = GetClipboardSequenceNumber();
+            byte[] payload = send ? ClipboardService.Encode(Clipboard.GetText()) : null;
+            var conn = await adbClient.EnsureConnectedAsync(item, ct);
+            if (!conn.ok) throw new System.IO.InvalidDataException(conn.error);
+            refresh = DeviceListView.IsPendingWireless(item.Channel);
+            string text = await ClipboardService.TransferAsync(adbClient, conn.activeSerial, payload, ct);
+            ct.ThrowIfCancellationRequested();
+            if (!send)
+            {
+                if (sequence == 0 || sequence != GetClipboardSequenceNumber())
+                    throw new System.IO.InvalidDataException("电脑剪贴板已变化或不可用，已取消覆盖");
+                Clipboard.SetText(text);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            message = "剪贴板操作已取消";
+            tone = UiTheme.StatusOrange;
+            return;
+        }
+        catch (Exception ex)
+        {
+            // Never display the helper's raw output or clipboard data.
+            message = ex is System.IO.InvalidDataException ? ex.Message : $"{action}剪贴板失败，请稍后重试";
+            tone = UiTheme.StatusRed;
+        }
+        finally
+        {
+            if (!IsDisposed && !Disposing) SetUiBusy(false, false, message, tone);
+        }
+
+        if (!refresh || ct.IsCancellationRequested) return;
+        serialCache.InvalidateDevice(item);
+        await ExecuteScanCoreAsync(discoveryService.ScanAsync, preserveStatus: true);
     }
 
     async void ExecuteScreenshot(DeviceItem item, string displayTitle)

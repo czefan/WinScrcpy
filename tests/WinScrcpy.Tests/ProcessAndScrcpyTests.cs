@@ -195,6 +195,23 @@ public sealed class ProcessAndScrcpyTests
     }
 
     [Fact]
+    public async Task ProcessRunner_StreamsLargeInputAndTimesOutBlockedWriter()
+    {
+        string input = new string('x', 700000);
+        var echo = await ProcessRunner.RunTextAsync("powershell.exe",
+            new[] { "-NoProfile", "-NonInteractive", "-Command", "[Console]::Out.Write([Console]::In.ReadToEnd())" },
+            10000, standardInput: input);
+        Assert.True(echo.Success);
+        Assert.Equal(input, echo.StdOut);
+
+        var blocked = await ProcessRunner.RunTextAsync("powershell.exe",
+            new[] { "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep -Seconds 20" },
+            500, standardInput: input).WaitAsync(TimeSpan.FromSeconds(6));
+        Assert.True(blocked.TimedOut);
+        Assert.False(blocked.Success);
+    }
+
+    [Fact]
     public void ProcessRunner_ReportsIncompleteDrainWhenChildHoldsPipe()
     {
         string psExe = ToolPathResolver.FindExecutableInPath("powershell.exe");

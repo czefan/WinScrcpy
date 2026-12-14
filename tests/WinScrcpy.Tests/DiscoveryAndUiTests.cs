@@ -725,27 +725,31 @@ public sealed class DiscoveryAndUiTests
                 Assert.False(form.ConnectSelectedButton.Visible);
 
                 bool checkedNoDuplicateSn = false;
-                bool checkedUsbHasTwoButtons = false;
-                bool checkedWirelessHasThreeButtons = false;
+                bool checkedUsbActions = false;
+                bool checkedWirelessActions = false;
                 for (int i = 0; i < form.ActiveTableCard.Controls.Count; i++)
                 {
                     Control row = form.ActiveTableCard.Controls[i];
                     if (row.Tag is not DeviceItem item) continue;
                     List<Button> buttons = new List<Button>();
                     UiTestHelpers.CollectControls(row, buttons);
+                    Assert.Equal("发送", buttons[^2].Text);
+                    Assert.Equal("获取", buttons[^1].Text);
+                    Assert.Equal(item.CanConnect, buttons[^1].Enabled);
+                    Assert.True(buttons[^1].PointToScreen(Point.Empty).Y > buttons[^3].PointToScreen(Point.Empty).Y);
                     if (item.Channel == ChannelKind.Usb)
                     {
-                        Assert.True(buttons.Count == 2 && buttons[0].Text == "截屏" && buttons[1].Text == "投屏");
+                        Assert.True(buttons.Count == 4 && buttons[0].Text == "截屏" && buttons[1].Text == "投屏");
                         Assert.True(row.ContextMenuStrip != null
                             && row.ContextMenuStrip.Items.Count == 2
                             && row.ContextMenuStrip.Items[0].Text == "进入 ADB Shell"
                             && row.ContextMenuStrip.Items[1].Text == "打开本地 ADB 终端");
-                        checkedUsbHasTwoButtons = true;
+                        checkedUsbActions = true;
                     }
                     if (item.HardwareSerial == "9A8B7C6D5E4F3G2H")
                     {
-                        Assert.True(buttons.Count == 3 && buttons[0].Text == "连接" && buttons[1].Text == "截屏" && buttons[2].Text == "投屏");
-                        checkedWirelessHasThreeButtons = true;
+                        Assert.True(buttons.Count == 5 && buttons[0].Text == "连接" && buttons[1].Text == "截屏" && buttons[2].Text == "投屏");
+                        checkedWirelessActions = true;
                         List<SelectableTextLabel> selectableTexts = new List<SelectableTextLabel>();
                         UiTestHelpers.CollectControls(row, selectableTexts);
                         Assert.True(selectableTexts.Count == 2 && selectableTexts[0].ReadOnly && selectableTexts[1].ReadOnly);
@@ -756,7 +760,7 @@ public sealed class DiscoveryAndUiTests
                         checkedNoDuplicateSn = true;
                     }
                 }
-                Assert.True(checkedNoDuplicateSn && checkedUsbHasTwoButtons && checkedWirelessHasThreeButtons);
+                Assert.True(checkedNoDuplicateSn && checkedUsbActions && checkedWirelessActions);
 
                 Size originalSize = form.Size;
                 form.Size = new Size(Math.Max(originalSize.Width + 600, 1800), Math.Max(originalSize.Height + 400, 1000));
@@ -823,11 +827,16 @@ public sealed class DiscoveryAndUiTests
                 }
                 List<Button> offlineBtns = new List<Button>();
                 UiTestHelpers.CollectControls(offlineRow, offlineBtns);
-                Assert.True(offlineBtns.Count == 4
+                Assert.True(offlineBtns.Count == 6
                     && offlineBtns[0].Text == "连接" && offlineBtns[0].Enabled
                     && offlineBtns[1].Text == "断开" && offlineBtns[1].Enabled
                     && offlineBtns[2].Text == "截屏" && !offlineBtns[2].Enabled
                     && offlineBtns[3].Text == "投屏" && !offlineBtns[3].Enabled);
+                Assert.False(offlineBtns[4].Enabled);
+                Assert.False(offlineBtns[5].Enabled);
+                form.Size = form.MinimumSize;
+                Application.DoEvents();
+                Assert.False(form.DeviceListHost.HorizontalScroll.Visible);
                 UiTestHelpers.AssertAllControlsInTreeUnclipped(form);
                 form.Close();
             }
@@ -1021,6 +1030,61 @@ public sealed class DiscoveryAndUiTests
                 try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); }
                 catch { }
             }
+        });
+    }
+
+    [Fact]
+    public void ClipboardRefresh_PreservesStatusAndCancelsSupersededProbe()
+    {
+        StaRunner.Run(() =>
+        {
+            using var form = new MainForm(null, AppConfig.CreateDefault(), null, false);
+            UiTestHelpers.ShowOffscreen(form);
+            var scan = AdbScanner.ParseAndMerge("List of devices attached\nUSB001 device model:Phone transport_id:1\n", "");
+            string status = form.StatusTextForTest;
+            var pending = new TaskCompletionSource<ScanResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            CancellationToken oldToken = default;
+            Task old = form.ExecuteScanCoreAsync((stage, token) =>
+            {
+                oldToken = token;
+                return pending.Task;
+            }, preserveStatus: true);
+            Task latest = form.ExecuteScanCoreAsync((stage, token) => Task.FromResult(scan), preserveStatus: true);
+            Assert.True(oldToken.IsCancellationRequested);
+            pending.SetResult(new ScanResult());
+            Assert.True(UiTestHelpers.PumpUntil(() => latest.IsCompletedSuccessfully && old.IsCompletedSuccessfully, 2000));
+            Assert.Equal(1, form.RowCountForTest);
+            Assert.Equal(status, form.StatusTextForTest);
+            Assert.False(form.IsBusyState);
+        });
+    }
+
+    [Fact]
+    public void ClipboardButtons_TargetLatestDeviceAfterRowReuse()
+    {
+        StaRunner.Run(() =>
+        {
+            using var host = new Form { ClientSize = new Size(660, 400) };
+            using var list = new DeviceListView();
+            host.Controls.Add(list);
+            UiTestHelpers.ShowOffscreen(host);
+            var cfg = AppConfig.CreateDefault();
+            var calls = new List<(DeviceItem device, bool send)>();
+            list.TransferClipboard = (device, title, send) => calls.Add((device, send));
+            ScanResult Scan(string model) => AdbScanner.ParseAndMerge(
+                $"List of devices attached\nUSB001 device model:{model} transport_id:1\n", "");
+            list.SetDevices(Scan("First"), cfg, false);
+            Button send = FindDescendantButton(list, "发送");
+            Button get = FindDescendantButton(list, "获取");
+            ScanResult next = Scan("Next");
+            list.SetDevices(next, cfg, false);
+            Application.DoEvents();
+            Assert.Same(send, FindDescendantButton(list, "发送"));
+            send.PerformClick();
+            get.PerformClick();
+            Assert.Equal(2, calls.Count);
+            Assert.Equal((next.Devices[0], true), calls[0]);
+            Assert.Equal((next.Devices[0], false), calls[1]);
         });
     }
 
