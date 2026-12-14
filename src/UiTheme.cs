@@ -53,9 +53,11 @@ internal static class UiTheme
         catch (Exception) { }
     }
 
-    public static void PrepareDialogHandle(IntPtr hwnd)
+    public static void PrepareDialogHandle(Form dialog)
     {
-        if (hwnd == IntPtr.Zero) return;
+        // Shown only runs once, so a replacement handle must start visible.
+        if (dialog.RecreatingHandle) return;
+        IntPtr hwnd = dialog.Handle;
         try
         {
             int val = 1;

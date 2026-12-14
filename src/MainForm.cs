@@ -152,6 +152,12 @@ internal sealed class MainForm : Form
         moreMenu.Items.Add(new ToolStripSeparator());
         moreMenu.Items.Add(disconnectAllItem);
         moreMenu.Items.Add(restartAdbItem);
+        moreMenu.Items.Add(new ToolStripSeparator());
+        moreMenu.Items.Add("关于 WinScrcpy…", null, delegate
+        {
+            using var dialog = new AboutDialog();
+            UiTheme.ShowDialogCentered(this, dialog);
+        });
 
         topRightFlow.Controls.Add(connectSelectedBtn);
         topRightFlow.Controls.Add(moreBtn);

@@ -329,7 +329,7 @@ internal sealed class PairDialog : Form
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        UiTheme.PrepareDialogHandle(Handle);
+        UiTheme.PrepareDialogHandle(this);
     }
 
     protected override void OnLoad(EventArgs e)

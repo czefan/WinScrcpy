@@ -694,12 +694,14 @@ public sealed class DiscoveryAndUiTests
                 Assert.NotNull(form.ActiveTableCard);
                 Assert.True(form.DeviceListHost.Controls.Count == 1 && form.DeviceListHost.Controls[0] == form.ActiveTableCard);
                 Assert.False(form.ConnectSelectedButton.Visible);
-                Assert.True(form.MoreMenu.Items.Count == 5
+                Assert.True(form.MoreMenu.Items.Count == 7
                     && form.MoreMenu.Items[0].Text == "管理常用地址…"
                     && form.MoreMenu.Items[1].Text == "投屏后自动退出 WinScrcpy"
                     && form.MoreMenu.Items[2] is ToolStripSeparator
                     && form.MoreMenu.Items[3].Text == "断开全部无线连接"
-                    && form.MoreMenu.Items[4].Text == "重启 ADB 服务");
+                    && form.MoreMenu.Items[4].Text == "重启 ADB 服务"
+                    && form.MoreMenu.Items[5] is ToolStripSeparator
+                    && form.MoreMenu.Items[6].Text == "关于 WinScrcpy…");
                 UiTestHelpers.AssertAllControlsInTreeUnclipped(form);
                 Assert.False(form.DeviceListHost.HorizontalScroll.Visible);
 
@@ -951,6 +953,63 @@ public sealed class DiscoveryAndUiTests
             try { if (Directory.Exists(previewDir)) Directory.Delete(previewDir, true); }
             catch { }
         }
+    }
+
+    [Theory]
+    [InlineData(typeof(AboutDialog))]
+    [InlineData(typeof(ManualConnectDialog))]
+    [InlineData(typeof(SavedEndpointsDialog))]
+    [InlineData(typeof(PairDialog))]
+    public void Dialog_RemainsVisibleAfterHandleRecreation(Type type)
+    {
+        StaRunner.Run(() =>
+        {
+            var config = AppConfig.CreateDefault();
+            using Form dialog = type == typeof(AboutDialog) ? new AboutDialog()
+                : type == typeof(ManualConnectDialog) ? new ManualConnectDialog(new AdbClient(config))
+                : type == typeof(SavedEndpointsDialog) ? new SavedEndpointsDialog(null, config)
+                : new PairDialog(new AdbClient(config), null);
+            if (dialog is PairDialog pair) pair.SetPollingEnabledForTest(false);
+            UiTestHelpers.ShowOffscreen(dialog);
+            Assert.False(IsAppCloaked(dialog));
+            typeof(Control).GetMethod("RecreateHandle", System.Reflection.BindingFlags.Instance
+                | System.Reflection.BindingFlags.NonPublic).Invoke(dialog, null);
+            Application.DoEvents();
+            Assert.False(IsAppCloaked(dialog));
+        });
+    }
+
+    [Fact]
+    public void AboutMenu_ShowsApplicationVersionAndClosesWithoutClosingOwner()
+    {
+        StaRunner.Run(() =>
+        {
+            using var form = new MainForm(null, AppConfig.CreateDefault(), null, false);
+            UiTestHelpers.ShowOffscreen(form);
+            var lines = new List<string>();
+            Exception layoutError = null;
+            form.BeginInvoke((Action)(() =>
+            {
+                foreach (Form child in form.OwnedForms)
+                {
+                    if (child is AboutDialog)
+                    {
+                        child.Refresh();
+                        layoutError = Record.Exception(() => UiTestHelpers.AssertAllControlsInTreeUnclipped(child));
+                        var labels = new List<Label>();
+                        UiTestHelpers.CollectControls(child, labels);
+                        foreach (Label label in labels) lines.Add(label.Text);
+                    }
+                    child.Close();
+                }
+            }));
+            form.MoreMenu.Items[6].PerformClick();
+            Assert.Null(layoutError);
+            var version = typeof(MainForm).Assembly.GetName().Version.ToString(3);
+            Assert.Contains(lines, line => line.Contains("WinScrcpy") && line.Contains("v" + version));
+            Assert.Contains(lines, line => line.Contains("MIT License"));
+            Assert.True(form.Visible);
+        });
     }
 
     [Fact]
