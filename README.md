@@ -6,6 +6,8 @@
 
 基于 `.NET 10` 与 `WinForms` 编写的 Windows 桌面 `scrcpy` / `adb` 启动器，无后台常驻服务。
 
+<img width="600" alt="image" src="https://github.com/user-attachments/assets/1365ea22-ab26-492a-aeff-a4fecaa83d79" />
+
 ## 功能说明
 
 - **设备扫描**：异步分阶段并发执行 `adb devices -l` 与 `adb mdns services` 并归并显示设备通道，扫描阶段不发起 `adb connect`。
