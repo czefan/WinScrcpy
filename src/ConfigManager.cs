@@ -22,6 +22,7 @@ internal sealed class AppConfig
 {
     public string adbPath { get; set; }
     public string scrcpyPath { get; set; }
+    public bool exitAfterLaunch { get; set; }
     public List<string> globalArgs { get; set; }
     public List<string> savedEndpoints { get; set; }
     public Dictionary<string, DeviceConfig> devices { get; set; }
@@ -290,6 +291,7 @@ internal sealed class ConfigManager
         AppConfig normalized = new AppConfig();
         normalized.adbPath = string.IsNullOrWhiteSpace(cfg.adbPath) ? "adb" : cfg.adbPath;
         normalized.scrcpyPath = string.IsNullOrWhiteSpace(cfg.scrcpyPath) ? "scrcpy" : cfg.scrcpyPath;
+        normalized.exitAfterLaunch = cfg.exitAfterLaunch;
         normalized.globalArgs = cfg.globalArgs != null ? new List<string>(cfg.globalArgs) : new List<string>();
         normalized.savedEndpoints = cfg.savedEndpoints != null ? new List<string>(cfg.savedEndpoints) : new List<string>();
 

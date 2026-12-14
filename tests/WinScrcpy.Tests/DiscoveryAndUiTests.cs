@@ -694,11 +694,12 @@ public sealed class DiscoveryAndUiTests
                 Assert.NotNull(form.ActiveTableCard);
                 Assert.True(form.DeviceListHost.Controls.Count == 1 && form.DeviceListHost.Controls[0] == form.ActiveTableCard);
                 Assert.False(form.ConnectSelectedButton.Visible);
-                Assert.True(form.MoreMenu.Items.Count == 4
+                Assert.True(form.MoreMenu.Items.Count == 5
                     && form.MoreMenu.Items[0].Text == "管理常用地址…"
-                    && form.MoreMenu.Items[1] is ToolStripSeparator
-                    && form.MoreMenu.Items[2].Text == "断开全部无线连接"
-                    && form.MoreMenu.Items[3].Text == "重启 ADB 服务");
+                    && form.MoreMenu.Items[1].Text == "投屏后自动退出 WinScrcpy"
+                    && form.MoreMenu.Items[2] is ToolStripSeparator
+                    && form.MoreMenu.Items[3].Text == "断开全部无线连接"
+                    && form.MoreMenu.Items[4].Text == "重启 ADB 服务");
                 UiTestHelpers.AssertAllControlsInTreeUnclipped(form);
                 Assert.False(form.DeviceListHost.HorizontalScroll.Visible);
 
@@ -1029,6 +1030,82 @@ public sealed class DiscoveryAndUiTests
             {
                 try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); }
                 catch { }
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    public void MirrorSuccess_ObeysExitPreference(int count, bool autoExit)
+    {
+        StaRunner.Run(() =>
+        {
+            var cfg = AppConfig.CreateDefault();
+            cfg.exitAfterLaunch = autoExit;
+            using var form = new MainForm(null, cfg, null, false);
+            UiTestHelpers.ShowOffscreen(form);
+            var scan = new ScanResult();
+            for (int i = 0; i < count; i++)
+                scan.Devices.Add(new DeviceItem { Channel = ChannelKind.Usb, AdbSerial = $"USB{i}" });
+            form.LoadScanResultForTest(scan);
+            // ShowOffscreen pumps events without Application.Run. Marshal the launch completion back to this STA.
+            using var context = new WindowsFormsSynchronizationContext();
+            SynchronizationContext.SetSynchronizationContext(context);
+            Task launch = form.ExecuteConnectBatchAsync(scan.Devices,
+                (serial, title, args, ct) => new ScrcpyLaunchResult { Outcome = ScrcpyLaunchOutcome.StreamReady });
+            Assert.True(UiTestHelpers.PumpUntil(() => launch.IsCompleted, 3000));
+            launch.GetAwaiter().GetResult();
+            Assert.Equal(autoExit, form.IsDisposed);
+            if (autoExit) return;
+            Assert.True(form.Visible);
+            Assert.False(form.IsBusyState);
+            Assert.Contains($"投屏就绪 {count} 台", form.StatusTextForTest);
+            Assert.True(FindDescendantButton(form, "获取").Enabled);
+            Assert.True(FindDescendantButton(form, "截屏").Enabled);
+        });
+    }
+
+    [Fact]
+    public void ExitPreference_PersistsAndProtectsBrokenConfig()
+    {
+        StaRunner.Run(() =>
+        {
+            string path = Path.GetTempFileName();
+            var manager = new ConfigManager(path);
+            try
+            {
+                File.WriteAllText(path, "{}");
+                using var form = new MainForm(manager, manager.LoadOrCreate(out _), null, false);
+                UiTestHelpers.ShowOffscreen(form);
+                var toggle = (ToolStripMenuItem)form.MoreMenu.Items[1];
+                Assert.False(toggle.Checked);
+                File.WriteAllText(path, "{\"globalArgs\":[\"--no-audio\"]}");
+                toggle.PerformClick();
+                Assert.True(toggle.Checked);
+                var saved = manager.LoadOrCreate(out _);
+                Assert.True(saved.exitAfterLaunch);
+                Assert.Contains("--no-audio", saved.globalArgs);
+                toggle.PerformClick();
+                Assert.False(manager.LoadOrCreate(out _).exitAfterLaunch);
+
+                saved.exitAfterLaunch = true;
+                manager.Save(saved);
+                Task reload = form.ExecuteScanCoreAsync((_, _) => Task.FromResult(new ScanResult()));
+                Assert.True(UiTestHelpers.PumpUntil(() => reload.IsCompletedSuccessfully, 2000));
+                Assert.True(toggle.Checked);
+                File.WriteAllText(path, "{broken");
+                toggle.PerformClick();
+                Assert.True(toggle.Checked);
+                Assert.Contains("无法保存", form.StatusTextForTest);
+                Assert.Equal("{broken", File.ReadAllText(path));
+            }
+            finally
+            {
+                File.Delete(path);
+                File.Delete(manager.BackupPath);
             }
         });
     }

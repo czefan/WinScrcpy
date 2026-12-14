@@ -28,6 +28,7 @@ internal sealed class MainForm : Form
     readonly Button moreBtn;
     readonly ContextMenuStrip moreMenu;
     readonly ToolStripMenuItem manageSavedItem;
+    readonly ToolStripMenuItem exitAfterLaunchItem;
     readonly ToolStripMenuItem disconnectAllItem;
     readonly ToolStripMenuItem restartAdbItem;
     readonly Label statusLabel;
@@ -119,10 +120,13 @@ internal sealed class MainForm : Form
 
         moreMenu = new ContextMenuStrip();
         moreMenu.ShowImageMargin = false;
+        moreMenu.ShowCheckMargin = true;
         moreMenu.Font = UiTheme.BodyFont;
         moreMenu.BackColor = Color.White;
         manageSavedItem = new ToolStripMenuItem("管理常用地址…");
         manageSavedItem.Click += OnOpenManageSavedDialog;
+        exitAfterLaunchItem = new ToolStripMenuItem("投屏后自动退出 WinScrcpy") { Checked = config.exitAfterLaunch };
+        exitAfterLaunchItem.Click += OnToggleExitAfterLaunch;
         disconnectAllItem = new ToolStripMenuItem("断开全部无线连接");
         disconnectAllItem.Click += delegate
         {
@@ -144,6 +148,7 @@ internal sealed class MainForm : Form
             });
         };
         moreMenu.Items.Add(manageSavedItem);
+        moreMenu.Items.Add(exitAfterLaunchItem);
         moreMenu.Items.Add(new ToolStripSeparator());
         moreMenu.Items.Add(disconnectAllItem);
         moreMenu.Items.Add(restartAdbItem);
@@ -367,6 +372,7 @@ internal sealed class MainForm : Form
         manualBtn.Enabled = !actionBusy;
         moreBtn.Enabled = !actionBusy;
         manageSavedItem.Enabled = !actionBusy;
+        exitAfterLaunchItem.Enabled = !actionBusy;
         disconnectAllItem.Enabled = !actionBusy;
         restartAdbItem.Enabled = !actionBusy;
         connectSelectedBtn.Enabled = !actionBusy;
@@ -409,6 +415,7 @@ internal sealed class MainForm : Form
         string prevAdbPath = config != null ? (config.adbPath ?? "") : "";
         string warn;
         config = configManager.LoadOrCreate(out warn);
+        exitAfterLaunchItem.Checked = config.exitAfterLaunch;
         string nextAdbPath = config != null ? (config.adbPath ?? "") : "";
         if (!string.Equals(prevAdbPath, nextAdbPath, StringComparison.OrdinalIgnoreCase))
         {
@@ -755,6 +762,26 @@ internal sealed class MainForm : Form
         }
     }
 
+    void OnToggleExitAfterLaunch(object sender, EventArgs e)
+    {
+        if (isActionBusy) return;
+        try
+        {
+            // Keep edits made to the JSON since the last scan.
+            AppConfig latest = configManager.LoadOrCreate(out string warning);
+            if (!string.IsNullOrEmpty(warning)) throw new InvalidOperationException(warning);
+            latest.exitAfterLaunch = !exitAfterLaunchItem.Checked;
+            configManager.Save(latest);
+            config.exitAfterLaunch = exitAfterLaunchItem.Checked = latest.exitAfterLaunch;
+            SetUiBusy(false, isScanning, latest.exitAfterLaunch
+                ? "投屏成功后将自动退出 WinScrcpy" : "投屏成功后将保留主窗口", UiTheme.StatusGreen);
+        }
+        catch (Exception ex)
+        {
+            SetUiBusy(false, isScanning, "无法保存自动退出设置：" + ex.Message, UiTheme.StatusRed);
+        }
+    }
+
     void OnOpenManageSavedDialog(object sender, EventArgs e)
     {
         if (isActionBusy) return;
@@ -795,7 +822,7 @@ internal sealed class MainForm : Form
     {
         List<DeviceItem> single = new List<DeviceItem>();
         single.Add(item);
-        ExecuteConnectBatch(single);
+        _ = ExecuteConnectBatchAsync(single);
     }
 
     void OnConnectSelectedClick(object sender, EventArgs e)
@@ -807,7 +834,7 @@ internal sealed class MainForm : Form
             statusLabel.Text = "请先勾选至少一个设备，或直接点击对应行右侧的「投屏」。";
             return;
         }
-        ExecuteConnectBatch(selected);
+        _ = ExecuteConnectBatchAsync(selected);
     }
 
     async void ExecuteWirelessAction(DeviceItem item, string displayTitle, bool isDisconnecting)
@@ -863,22 +890,36 @@ internal sealed class MainForm : Form
         }
     }
 
-    async void ExecuteConnectBatch(List<DeviceItem> targets)
+    internal async Task ExecuteConnectBatchAsync(List<DeviceItem> targets,
+        Func<string, string, List<string>, CancellationToken, ScrcpyLaunchResult> launchOverride = null)
     {
-        if (isActionBusy) return;
+        if (isActionBusy || targets.Count == 0) return;
+        bool resumeScan = isScanning;
         InvalidateActiveScan();
         SetUiBusy(true, false, string.Format("正在连接并启动投屏 ({0} 台设备)…", targets.Count), UiTheme.AccentBlue);
         CancellationToken ct = formCts.Token;
 
         try
         {
-            BatchLaunchResult outcome = await scrcpyLauncher.LaunchBatchAsync(targets, adbClient, DeviceListView.GetDisplayTitle, ct);
+            BatchLaunchResult outcome = await scrcpyLauncher.LaunchBatchAsync(targets, adbClient, DeviceListView.GetDisplayTitle, ct, launchOverride);
             if (ct.IsCancellationRequested || IsDisposed || Disposing) return;
 
-            // 普通成功流程保持安静，仅在存在失败时刷新界面并展开诊断详情。
             if (!outcome.HasFailures)
             {
-                Close();
+                if (config.exitAfterLaunch)
+                {
+                    Close();
+                    return;
+                }
+
+                SetUiBusy(false, false, outcome.BuildSummary(), UiTheme.StatusGreen);
+                foreach (DeviceItem item in targets)
+                {
+                    if (!DeviceListView.IsPendingWireless(item.Channel)) continue;
+                    serialCache.InvalidateDevice(item);
+                    resumeScan = true;
+                }
+                if (resumeScan) _ = ExecuteScanCoreAsync(discoveryService.ScanAsync, preserveStatus: true);
                 return;
             }
 

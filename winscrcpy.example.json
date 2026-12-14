@@ -1,6 +1,7 @@
 {
   "adbPath": "adb",
   "scrcpyPath": "scrcpy",
+  "exitAfterLaunch": false,
   "globalArgs": [
     "--stay-awake"
   ],
