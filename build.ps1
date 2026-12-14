@@ -64,23 +64,8 @@ Write-Output "Built: $outputExe"
 if ($Package) {
     $flavor = "win-x64-$publishFlavor"
     $zipPath = Join-Path $PSScriptRoot "bin\$Configuration\WinScrcpy-$flavor.zip"
-    $stagingDir = Join-Path $PSScriptRoot "obj\$Configuration\package-$flavor"
-    if (Test-Path -LiteralPath $stagingDir) {
-        Remove-Item -LiteralPath $stagingDir -Recurse -Force
-    }
-    New-Item -ItemType Directory -Path $stagingDir -Force | Out-Null
-    Copy-Item -LiteralPath $outputExe -Destination (Join-Path $stagingDir 'WinScrcpy.exe') -Force
-    foreach ($extra in @('winscrcpy.example.json', 'LICENSE', 'README.md')) {
-        $srcExtra = Join-Path $PSScriptRoot $extra
-        if (Test-Path -LiteralPath $srcExtra) {
-            Copy-Item -LiteralPath $srcExtra -Destination (Join-Path $stagingDir $extra) -Force
-        }
-    }
-    if (Test-Path -LiteralPath $zipPath) {
-        Remove-Item -LiteralPath $zipPath -Force
-    }
-    Compress-Archive -Path (Join-Path $stagingDir '*') -DestinationPath $zipPath -CompressionLevel Optimal
-    Remove-Item -LiteralPath $stagingDir -Recurse -Force
+    $examplePath = Join-Path $PSScriptRoot 'winscrcpy.example.json'
+    Compress-Archive -LiteralPath $outputExe, $examplePath -DestinationPath $zipPath -CompressionLevel Optimal -Force
     Write-Output "Packaged: $zipPath"
 }
 

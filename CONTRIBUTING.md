@@ -28,7 +28,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Publish -SelfCo
 # 压缩的自包含单文件发布（体积更小，启动时需解压）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Publish -SelfContained -Compress
 
-# 打包便携发布压缩包（输出到 bin\Release\WinScrcpy-win-x64-selfcontained.zip，内含 WinScrcpy.exe 与 winscrcpy.example.json）
+# 打包便携发布压缩包（输出到 bin\Release\WinScrcpy-win-x64-selfcontained.zip，内含 WinScrcpy.exe 与 winscrcpy.example.json，MIT 许可全文嵌入 EXE）
 powershell -NoProfile -ExecutionPolicy Bypass -File .\build.ps1 -Publish -SelfContained -Package
 
 # 可选：重新生成 assets\app.ico 与 assets\icon.png

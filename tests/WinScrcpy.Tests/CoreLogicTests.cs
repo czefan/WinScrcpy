@@ -12,6 +12,17 @@ namespace WinScrcpy.Tests;
 public sealed class CoreLogicTests
 {
     [Fact]
+    public void Application_EmbedsLicenseNotice()
+    {
+        using var stream = typeof(MainForm).Assembly.GetManifestResourceStream("WinScrcpy.LICENSE");
+        Assert.NotNull(stream);
+        using var reader = new StreamReader(stream);
+        string license = reader.ReadToEnd();
+        Assert.Contains("Copyright", license);
+        Assert.Contains("Permission is hereby granted", license);
+    }
+
+    [Fact]
     public void Clipboard_PreservesTextAndRejectsOversizeInput()
     {
         string sample = "  中文🌞\r\n\n\u001a&$'  ";

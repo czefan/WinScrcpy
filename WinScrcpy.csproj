@@ -25,6 +25,7 @@
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
       <_Parameter1>WinScrcpy.Tests</_Parameter1>
     </AssemblyAttribute>
+    <EmbeddedResource Include="LICENSE" LogicalName="WinScrcpy.LICENSE" />
     <EmbeddedResource Include="android\ClipboardHelper.jar" LogicalName="ClipboardHelper.jar" />
     <EmbeddedResource Include="assets\app.ico" LogicalName="WinScrcpy.app.ico" />
   </ItemGroup>
