@@ -678,15 +678,15 @@ internal sealed class DeviceListView : BufferedPanel
             button.Margin = UiTheme.Pad(this, 0, 0, send ? 8 : 0, 0);
             button.AccessibleName = tip;
             clipboardTips.SetToolTip(button, tip);
-            button.Disposed += delegate { clipboardTips.SetToolTip(button, null); };
-            button.Click += delegate { TransferClipboard?.Invoke(entry.Item, entry.DisplayTitle, send); };
+            button.Disposed += delegate { if (!IsDisposed) clipboardTips.SetToolTip(button, null); };
+            button.Click += delegate { if (entry.Item != null) TransferClipboard?.Invoke(entry.Item, entry.DisplayTitle, send); };
             return button;
         }
 
         var clipboardFlow = new FlowLayoutPanel
         {
             AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false,
-            Anchor = AnchorStyles.Right, Margin = UiTheme.Pad(this, 0, 5, 0, 0), Enabled = item.CanConnect
+            BackColor = UiTheme.SurfaceBg, Anchor = AnchorStyles.Right, Margin = UiTheme.Pad(this, 0, 5, 0, 0), Enabled = item.CanConnect
         };
         clipboardFlow.Controls.Add(ClipboardButton("发送", "发送电脑剪贴板到手机", true));
         clipboardFlow.Controls.Add(ClipboardButton("获取", "获取手机剪贴板到电脑", false));
@@ -694,7 +694,7 @@ internal sealed class DeviceListView : BufferedPanel
         var actions = new TableLayoutPanel
         {
             AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, RowCount = 2,
-            Anchor = AnchorStyles.Right, Margin = Padding.Empty
+            BackColor = UiTheme.SurfaceBg, Anchor = AnchorStyles.Right, Margin = Padding.Empty
         };
         actions.Controls.Add(actionFlow, 0, 0);
         actions.Controls.Add(clipboardFlow, 0, 1);

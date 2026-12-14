@@ -209,6 +209,18 @@ public sealed class ProcessAndScrcpyTests
             500, standardInput: input).WaitAsync(TimeSpan.FromSeconds(6));
         Assert.True(blocked.TimedOut);
         Assert.False(blocked.Success);
+        Assert.True(string.IsNullOrEmpty(blocked.LaunchError));
+    }
+
+    [Fact]
+    public async Task ProcessRunner_DoesNotSetStdinErrorWhenChildExitsNonZeroEarly()
+    {
+        var early = await ProcessRunner.RunTextAsync("powershell.exe",
+            new[] { "-NoProfile", "-NonInteractive", "-Command", "exit 1" },
+            5000, standardInput: new string('x', 700000));
+        Assert.False(early.Success);
+        Assert.Equal(1, early.ExitCode);
+        Assert.True(string.IsNullOrEmpty(early.LaunchError));
     }
 
     [Fact]

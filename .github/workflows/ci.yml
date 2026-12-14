@@ -24,7 +24,7 @@ jobs:
       - name: Verify embedded clipboard helper
         shell: pwsh
         run: |
-          & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "platforms;android-37.0" "build-tools;36.0.0"
+          1..20 | ForEach-Object { 'y' } | & "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "platforms;android-37.0" "build-tools;36.0.0"
           if ($LASTEXITCODE) { throw "Android SDK setup failed" }
           ./scripts/build-clipboard-helper.ps1 -Check
 

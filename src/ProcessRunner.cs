@@ -326,8 +326,22 @@ internal static class ProcessRunner
 
             if (!inputTask.IsCompletedSuccessfully)
             {
-                try { await inputTask.WaitAsync(TimeSpan.FromMilliseconds(effectiveDrainMs)).ConfigureAwait(false); }
-                catch (Exception) { result.LaunchError = "标准输入传输失败。"; }
+                try
+                {
+                    await inputTask.WaitAsync(TimeSpan.FromMilliseconds(effectiveDrainMs)).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    if (ex is TimeoutException)
+                    {
+                        // The writer can fault between the timeout and this catch.
+                        _ = inputTask.ContinueWith(t => { _ = t.Exception; }, TaskContinuationOptions.OnlyOnFaulted);
+                    }
+                    if (exitedNormally && result.ExitCode == 0 && string.IsNullOrEmpty(result.LaunchError))
+                    {
+                        result.LaunchError = "标准输入传输失败。";
+                    }
+                }
             }
 
             // adb start-server 等命令拉起后台守护进程时可能短暂继承管道，限定排空等待并在未读完整时标记状态。

@@ -1196,6 +1196,73 @@ public sealed class DiscoveryAndUiTests
     }
 
     [Fact]
+    public void SilentRefresh_KeepsActionResultOnCancellationOrError()
+    {
+        StaRunner.Run(() =>
+        {
+            using var form = new MainForm(null, AppConfig.CreateDefault(), null, false);
+            UiTestHelpers.ShowOffscreen(form);
+            string status = form.StatusTextForTest;
+            var canceled = form.ExecuteScanCoreAsync((_, _) =>
+                Task.FromCanceled<ScanResult>(new CancellationToken(true)), preserveStatus: true);
+            Assert.True(canceled.IsCompletedSuccessfully);
+            Assert.Equal(status, form.StatusTextForTest);
+
+            var failed = form.ExecuteScanCoreAsync((_, _) =>
+                Task.FromException<ScanResult>(new IOException("probe failed")), preserveStatus: true);
+            Assert.True(failed.IsCompletedSuccessfully);
+            Assert.StartsWith(status, form.StatusTextForTest);
+            Assert.Contains("probe failed", form.StatusTextForTest);
+            Assert.False(form.IsBusyState);
+        });
+    }
+
+    [Fact]
+    public void MirrorSuccess_ResumesSupersededSilentScan()
+    {
+        StaRunner.Run(() =>
+        {
+            string tempDir = Path.Combine(Path.GetTempPath(), "winscrcpy_resume_scan_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(tempDir);
+            string cfgPath = Path.Combine(tempDir, "winscrcpy.json");
+            AppConfig cfg = AppConfig.CreateDefault();
+            cfg.adbPath = Path.Combine(tempDir, "missing_adb.exe");
+            ConfigManager mgr = new ConfigManager(cfgPath);
+            mgr.Save(cfg);
+            try
+            {
+                using var form = new MainForm(mgr, cfg, null, false);
+                UiTestHelpers.ShowOffscreen(form);
+                var scan = AdbScanner.ParseAndMerge("List of devices attached\nUSB001 device model:Phone transport_id:1\n", "");
+                form.LoadScanResultForTest(scan);
+                bool canceled = false;
+                var gate = new TaskCompletionSource<ScanResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+                Task silentScan = form.ExecuteScanCoreAsync((_, token) =>
+                {
+                    token.Register(() => canceled = true);
+                    return gate.Task;
+                }, preserveStatus: true);
+
+                using var context = new WindowsFormsSynchronizationContext();
+                SynchronizationContext.SetSynchronizationContext(context);
+                Task launch = form.ExecuteConnectBatchAsync(scan.Devices,
+                    (serial, title, args, ct) => new ScrcpyLaunchResult { Outcome = ScrcpyLaunchOutcome.StreamReady });
+                Assert.True(UiTestHelpers.PumpUntil(() => launch.IsCompleted && canceled && form.RowCountForTest == 0, 3000));
+                launch.GetAwaiter().GetResult();
+                Assert.Contains("投屏就绪 1 台", form.StatusTextForTest);
+                Assert.False(form.IsBusyState);
+                gate.TrySetCanceled();
+                Assert.True(UiTestHelpers.PumpUntil(() => silentScan.IsCompleted, 2000));
+            }
+            finally
+            {
+                try { if (Directory.Exists(tempDir)) Directory.Delete(tempDir, true); }
+                catch { }
+            }
+        });
+    }
+
+    [Fact]
     public void ClipboardButtons_TargetLatestDeviceAfterRowReuse()
     {
         StaRunner.Run(() =>

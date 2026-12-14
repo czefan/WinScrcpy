@@ -608,7 +608,7 @@ internal sealed class MainForm : Form
             {
                 if (canceled)
                 {
-                    if (!IsDisposed && !Disposing && myScanId == activeScanId && !formCts.IsCancellationRequested)
+                    if (!preserveStatus && !IsDisposed && !Disposing && myScanId == activeScanId && !formCts.IsCancellationRequested)
                     {
                         SetUiBusy(false, false, "扫描已取消", UiTheme.StatusOrange);
                     }
@@ -617,7 +617,8 @@ internal sealed class MainForm : Form
                 {
                     if (!IsDisposed && !Disposing && myScanId == activeScanId)
                     {
-                        SetUiBusy(false, false, "扫描设备失败: " + scanError.Message, UiTheme.StatusRed);
+                        string prefix = preserveStatus ? statusLabel.Text + "，" : "";
+                        SetUiBusy(false, false, prefix + "扫描设备失败: " + scanError.Message, UiTheme.StatusRed);
                     }
                 }
                 else if (!IsDisposed && !Disposing && myScanId == activeScanId && !ct.IsCancellationRequested)
@@ -900,7 +901,7 @@ internal sealed class MainForm : Form
         Func<string, string, List<string>, CancellationToken, ScrcpyLaunchResult> launchOverride = null)
     {
         if (isActionBusy || targets.Count == 0) return;
-        bool resumeScan = isScanning;
+        bool resumeScan = isScanning || activeScanCts != null;
         InvalidateActiveScan();
         SetUiBusy(true, false, string.Format("正在连接并启动投屏 ({0} 台设备)…", targets.Count), UiTheme.AccentBlue);
         CancellationToken ct = formCts.Token;
@@ -974,11 +975,12 @@ internal sealed class MainForm : Form
     async void ExecuteClipboard(DeviceItem item, string displayTitle, bool send)
     {
         if (isActionBusy || !item.CanConnect) return;
+        bool resumeScan = isScanning || activeScanCts != null;
         InvalidateActiveScan();
         string action = send ? "发送" : "获取";
         SetUiBusy(true, false, $"正在{action} [{displayTitle}] 剪贴板…", UiTheme.AccentBlue);
         CancellationToken ct = formCts.Token;
-        bool refresh = false;
+        bool connectedPending = false;
         string message = $"已{action} [{displayTitle}] 剪贴板";
         Color tone = UiTheme.StatusGreen;
         try
@@ -987,7 +989,7 @@ internal sealed class MainForm : Form
             byte[] payload = send ? ClipboardService.Encode(Clipboard.GetText()) : null;
             var conn = await adbClient.EnsureConnectedAsync(item, ct);
             if (!conn.ok) throw new System.IO.InvalidDataException(conn.error);
-            refresh = DeviceListView.IsPendingWireless(item.Channel);
+            connectedPending = DeviceListView.IsPendingWireless(item.Channel);
             string text = await ClipboardService.TransferAsync(adbClient, conn.activeSerial, payload, ct);
             ct.ThrowIfCancellationRequested();
             if (!send)
@@ -1014,8 +1016,8 @@ internal sealed class MainForm : Form
             if (!IsDisposed && !Disposing) SetUiBusy(false, false, message, tone);
         }
 
-        if (!refresh || ct.IsCancellationRequested) return;
-        serialCache.InvalidateDevice(item);
+        if ((!connectedPending && !resumeScan) || ct.IsCancellationRequested || IsDisposed || Disposing) return;
+        if (connectedPending) serialCache.InvalidateDevice(item);
         await ExecuteScanCoreAsync(discoveryService.ScanAsync, preserveStatus: true);
     }
 
